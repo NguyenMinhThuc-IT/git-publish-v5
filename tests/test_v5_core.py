@@ -107,7 +107,7 @@ def test_git_probe_does_not_hide_timeout(tmp_path, monkeypatch):
         git.has_commits(tmp_path)
 
 
-@pytest.mark.parametrize("state", ["detached", "subdirectory"])
+@pytest.mark.parametrize("state", ["detached", "tracked_subdirectory"])
 def test_cli_blocks_invalid_worktree_before_auth_or_writes(repo, monkeypatch, state):
     add_commit(repo)
     target = repo
@@ -116,6 +116,7 @@ def test_cli_blocks_invalid_worktree_before_auth_or_writes(repo, monkeypatch, st
     else:
         target = repo / "subdir"
         target.mkdir()
+        add_commit(repo, "subdir/main.py")
     before = git.run_git(repo, "status", "--porcelain")
     monkeypatch.chdir(target)
     monkeypatch.setattr(cli, "check_requirements", lambda: None)

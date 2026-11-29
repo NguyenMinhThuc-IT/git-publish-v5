@@ -19,7 +19,6 @@ from .git import (
     prepare_remote_for_push,
     push,
     stage_files,
-    validate_project_repository,
 )
 from .github import (
     GitHubError,
@@ -273,7 +272,11 @@ def main() -> int:
     print(f"📁 Project: {project_dir}\n")
 
     check_requirements()
-    validate_project_repository(project_dir)
+    # Resolve nested repositories before reading origin or scanning Git history.
+    initialize_git(
+        project_dir,
+        confirm_nested=lambda question: ask_yes_no(question, default=False),
+    )
     check_github_login()
 
     (
@@ -287,9 +290,7 @@ def main() -> int:
     detected = sorted(set(scan_project(project_dir) + scan_git_sensitive_paths(project_dir)))
     selected = choose_sensitive_files(detected, project_dir)
 
-    # 2. Initialize Git before using Git index operations.
-    initialize_git(project_dir)
-
+    # 2. Apply protection before using Git index operations.
     if selected:
         ensure_gitignore(project_dir, selected)
 

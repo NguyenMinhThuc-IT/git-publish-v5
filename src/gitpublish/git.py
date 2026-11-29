@@ -74,14 +74,60 @@ def validate_project_repository(project_dir: Path) -> None:
         raise GitCommandError("Không thể sử dụng Git repository hiện tại.")
 
 
-def initialize_git(project_dir: Path) -> None:
-    validate_project_repository(project_dir)
-    if not is_git_repository(project_dir):
-        print("📦 Initializing Git...")
-        run_git(project_dir, "init")
-        run_git(project_dir, "branch", "-M", DEFAULT_BRANCH)
+def initialize_git(
+    project_dir: Path,
+    confirm_nested: Callable[[str], bool] | None = None,
+) -> None:
+    """Use only the project root; creating a nested repo requires consent."""
+    project_dir = project_dir.resolve()
+    if is_git_repository(project_dir):
+        if run_git(project_dir, "rev-parse", "--is-bare-repository") == "true":
+            validate_project_repository(project_dir)
+        root = Path(run_git(project_dir, "rev-parse", "--show-toplevel")).resolve()
+        if root == project_dir:
+            validate_project_repository(project_dir)
+            print("✓ Git repository already exists.")
+            return
+
+        print(f"⚠ Repository cha: {root}")
+        print(f"📁 Dự án hiện tại: {project_dir}")
+        try:
+            relative = project_dir.relative_to(root).as_posix()
+        except ValueError as exc:
+            raise GitCommandError("Git root không phải thư mục cha; đã chặn publish.") from exc
+
+        def check_parent_tracking() -> None:
+            # Literal paths cover spaces, glob characters and gitlinks as well.
+            if run_git(root, "--literal-pathspecs", "ls-files", "--cached", "-z", "--", relative):
+                raise GitCommandError(
+                    "Repository cha đang theo dõi file trong dự án này. Đã dừng.\n"
+                    "Hãy sao chép dự án ra ngoài repository cha, hoặc tự kiểm tra và\n"
+                    "ngừng theo dõi thư mục này trong repository cha, thêm quy tắc\n"
+                    "bỏ qua phù hợp rồi chạy lại publish. Repository cha không bị sửa."
+                )
+
+        check_parent_tracking()
+        if confirm_nested is None or not confirm_nested(
+            "Tạo repository Git riêng cho thư mục hiện tại?"
+        ):
+            raise GitCommandError("Đã hủy tạo repository riêng. Không thực hiện publish.")
+        # The index may have changed while the confirmation was pending.
+        check_parent_tracking()
     else:
-        print("✓ Git repository already exists.")
+        validate_project_repository(project_dir)
+
+    print("📦 Initializing Git...")
+    run_git(project_dir, "init")
+    # Verify before changing a branch, index, remote or history.
+    root = Path(run_git(project_dir, "rev-parse", "--show-toplevel")).resolve()
+    if root != project_dir:
+        raise GitCommandError(
+            f"Git root sau khởi tạo: {root}\n"
+            f"Git root phải là: {project_dir}\n"
+            "Không xác minh được repository riêng; đã chặn publish."
+        )
+    validate_project_repository(project_dir)
+    run_git(project_dir, "branch", "-M", DEFAULT_BRANCH)
 
 
 def stage_files(project_dir: Path) -> None:
